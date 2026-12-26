@@ -1,7 +1,6 @@
 ---
 - name: Shell
-  hosts: "{{hosts}}"
-  remote_user: root
+  hosts: "{{ target_hosts }}"
   become: yes
   tasks:
      - name: "{{description}}"

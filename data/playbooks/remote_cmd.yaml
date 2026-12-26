@@ -1,0 +1,15 @@
+---
+- name: Execute remote command and return structured output
+  hosts: "{{ target_hosts }}"
+  gather_facts: false
+  become: "{{ use_become | default(true) | bool }}"
+  tasks:
+    - name: Run remote command
+      ansible.builtin.shell: |
+        {{ command }}
+      args:
+        executable: /bin/bash
+      environment: "{{ remote_env | default({}) }}"
+      register: remote_cmd_result
+      changed_when: false
+      failed_when: false

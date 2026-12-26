@@ -134,6 +134,58 @@ play --help
 
 ---
 
+### 🔑 Proxmox VE API Token Setup (Authentication)
+
+The refactored `play` CLI communicates directly with the Proxmox VE REST API (`:8006`). You can authenticate using either a **Proxmox API Token** (recommended for security and non-expiring automation) or the **Master Password/Ticket**.
+
+#### How to Generate a Proxmox API Token
+
+You can generate the API token either via the Proxmox Web GUI or via the command line on any Proxmox host.
+
+##### Option A: Via Proxmox Web GUI
+1. Open the Proxmox VE Web Interface (e.g. `https://10.1.1.101:8006`).
+2. Navigate to **Datacenter** -> **Permissions** -> **API Tokens**.
+3. Click **Add**:
+   - **User**: Select `root@pam` (or create a dedicated automation user like `datacenter-admin@pve`).
+   - **Token ID**: Enter an identifier, e.g. `play` or `automation`.
+   - **Privilege Separation**: Uncheck this box (to inherit the user's full permissions, e.g. `Administrator` / `PVEAdmin`).
+4. Click **Add**.
+5. **IMPORTANT:** Copy the **Token Secret** immediately. Proxmox only displays the secret once!
+
+##### Option B: Via Proxmox Host Terminal (CLI)
+Log into the Proxmox host (e.g. `caloba-v01`) and run:
+```bash
+# 1. Create the API token for root@pam named 'play' without privilege separation
+pveum user token add root@pam play --privsep 0
+```
+The command outputs:
+```text
+┌──────────────┬──────────────────────────────────────┐
+│ key          │ value                                │
+├──────────────┼──────────────────────────────────────┤
+│ full-tokenid │ root@pam!play                        │
+│ info         │ {"privsep":"0"}                      │
+│ value        │ e7c6d5b4-a3f2-4e1d-8b0a-9876543210ab │
+└──────────────┴──────────────────────────────────────┘
+```
+
+#### Configuring the Token in Your Environment
+
+Export the token environment variables (or add them to `config.env` / `activate.sh`):
+
+```bash
+# Proxmox API Token authentication (Recommended)
+export PROXMOX_USER="root@pam"
+export PROXMOX_TOKEN_NAME="play"
+export PROXMOX_TOKEN_VALUE="e7c6d5b4-a3f2-4e1d-8b0a-9876543210ab"
+export PROXMOX_VERIFY_SSL="false"
+
+# Fallback: Password authentication (used if token is not defined)
+export PROXMOX_PASSWORD="your-master-key-here"
+```
+
+---
+
 ### 🧩 Node Naming Pattern Syntax (`-n` / `--name`)
 
 In virtual machine operations (`play vm`), the `-n` option supports flexible host expression patterns and range expansions:
@@ -339,6 +391,66 @@ play slurm restart
 Simulate with dry-run mode and verbose output:
 ```bash
 play slurm restart --dry-run -v
+```
+
+---
+
+### 7️⃣ Unified Identity Management (`play user`, `play auth`, `play vpn`)
+
+Orchestrate OpenLDAP, Kerberos (`auth-server`), OpenVPN (`vpn-server`), and automated onboarding emails (`cluster@lps.ufrj.br`) from a single CLI:
+
+```bash
+# 360-degree view across LDAP, Kerberos, and OpenVPN
+play user list
+play user audit
+
+# Full user onboarding: LDAP + Kerberos (+needchange) + OpenVPN (.ovpn downloaded locally) + welcome email
+play user create maria.silva \
+  --first-name "Maria" \
+  --last-name "Silva" \
+  --mail maria.silva@lps.ufrj.br \
+  --with-vpn \
+  --send-email \
+  --split-email \
+  -d ./onboarding-maria
+
+# Safe offboarding: revokes OpenVPN + locks Kerberos (pass --delete to remove permanently)
+play user revoke maria.silva
+play user revoke maria.silva --delete --clear-2fa
+
+# Direct auth-server & vpn-server helpers
+play auth list
+play auth groups
+play auth backup
+play vpn list --status VALID
+play vpn sync-ldap --dry-run
+play vpn sync-ldap -d ./ovpn-lote-2026 --send-email
+play vpn backup
+```
+
+### 8️⃣ Remote Repository & CLI Tools Synchronization (`play tools`)
+
+Update infrastructure Git repositories (`/root/worknode`, `/cluster/slurmcontrol`, `/cluster/openvpn`, `/cluster/authenticator`, etc.) and run `make setup-tools` across cluster hosts (configured in [data/tools_repos.yaml](data/tools_repos.yaml)):
+
+```bash
+# Inspect configured components and remote Git status
+play tools list
+play tools status
+
+# Sync a single component, specific worknodes, or all servers
+play tools sync authenticator
+play tools sync openvpn
+play tools sync worknode --hosts caloba10,caloba11
+play tools sync --all
+```
+
+### 9️⃣ SMTP Email Notifications (`play notify`)
+
+Configure `SMTP_*` variables in `config.env` (see [config.env.example](config.env.example)) using a Google Workspace App Password for `cluster@lps.ufrj.br`:
+
+```bash
+play notify config
+play notify test --to admin@lps.ufrj.br
 ```
 
 ---

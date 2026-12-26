@@ -7,6 +7,15 @@ slurm-server ansible_host=146.164.147.4 ansible_user=cluster ansible_password=$C
 [login]
 login-server ansible_host=146.164.147.41 ansible_user=cluster ansible_password=$CLUSTER_MASTER_KEY
 
+[auth]
+auth-server ansible_host=146.164.147.3 ansible_user=cluster ansible_password=$CLUSTER_MASTER_KEY
+
+[vpn]
+vpn-server ansible_host=146.164.147.6 ansible_user=cluster ansible_password=$CLUSTER_MASTER_KEY
+
+[dns]
+dns-server ansible_host=146.164.147.2 ansible_user=cluster ansible_password=$CLUSTER_MASTER_KEY
+
 
 [gpu]
 caloba-v01 ansible_host=10.1.1.101 ansible_user=root ansible_password=$CLUSTER_MASTER_KEY
@@ -41,6 +50,7 @@ caloba18 ansible_host=10.1.1.18 ansible_user=cluster ansible_password=$CLUSTER_M
 caloba19 ansible_host=10.1.1.19 ansible_user=cluster ansible_password=$CLUSTER_MASTER_KEY
 caloba20 ansible_host=10.1.1.20 ansible_user=cluster ansible_password=$CLUSTER_MASTER_KEY
 caloba21 ansible_host=10.1.1.21 ansible_user=cluster ansible_password=$CLUSTER_MASTER_KEY
+caloba22 ansible_host=10.1.1.22 ansible_user=cluster ansible_password=$CLUSTER_MASTER_KEY
 ## cpu large
 caloba50 ansible_host=10.1.1.50 ansible_user=cluster ansible_password=$CLUSTER_MASTER_KEY
 # gpu

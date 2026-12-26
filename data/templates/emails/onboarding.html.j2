@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; color: #1f2937; line-height: 1.6; max-width: 720px; margin: 0 auto; padding: 24px; }
+    h1 { color: #0f4c81; font-size: 22px; border-bottom: 2px solid #0f4c81; padding-bottom: 8px; }
+    h2 { color: #0f4c81; font-size: 17px; margin-top: 24px; }
+    h3 { color: #374151; font-size: 15px; margin-top: 16px; }
+    .box { background: #f3f6fa; border-left: 4px solid #0f4c81; padding: 14px 18px; border-radius: 4px; margin: 16px 0; }
+    .warn { background: #fffbeb; border-left: 4px solid #d97706; padding: 10px 14px; border-radius: 4px; font-size: 14px; }
+    code { background: #e5e7eb; padding: 2px 6px; border-radius: 3px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+    pre { background: #111827; color: #f9fafb; padding: 12px 14px; border-radius: 6px; overflow-x: auto; font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; }
+    td { padding: 5px 8px; vertical-align: top; }
+    td.label { font-weight: 600; width: 210px; color: #374151; }
+    .footer { margin-top: 28px; padding-top: 14px; border-top: 1px solid #e5e7eb; font-size: 13px; color: #6b7280; }
+  </style>
+</head>
+<body>
+  <h1>Bem-vindo(a) ao Cluster Caloba — LPS / UFRJ</h1>
+  <p>Olá, <strong>{{ full_name }}</strong>!</p>
+  <p>
+    Seja bem-vindo(a) à infraestrutura computacional do <strong>Laboratório de Processamento de Sinais (LPS / UFRJ)</strong>.
+    Sua conta no cluster Caloba{% if has_vpn %} e seu perfil de acesso remoto via OpenVPN foram criados{% else %} foi criada{% endif %} com sucesso.
+  </p>
+
+  <h2>1. Suas Credenciais de Acesso</h2>
+  <div class="box">
+    <table>
+      <tr><td class="label">Usuário (Cluster / SSH):</td><td><code>{{ username }}</code></td></tr>
+      <tr><td class="label">Servidor de Acesso:</td><td><code>{{ login_host }}</code></td></tr>
+      {% if split_email %}
+      <tr><td class="label">Senha Temporária (SSH):</td><td><em>Enviada em um segundo e-mail separado por segurança.</em></td></tr>
+      {% elif krb_temp_password %}
+      <tr><td class="label">Senha Temporária (SSH):</td><td><code>{{ krb_temp_password }}</code> <br><small>Troca obrigatória no primeiro acesso (<code>kpasswd</code>).</small></td></tr>
+      {% endif %}
+      {% if has_vpn %}
+      <tr><td class="label">Arquivo VPN (anexo):</td><td><code>{{ ovpn_filename }}</code></td></tr>
+      {% if split_email %}
+      <tr><td class="label">Senha da Chave VPN:</td><td><em>Enviada em um segundo e-mail separado por segurança.</em></td></tr>
+      {% elif vpn_password %}
+      <tr><td class="label">Senha da Chave VPN:</td><td><code>{{ vpn_password }}</code></td></tr>
+      {% else %}
+      <tr><td class="label">Senha da Chave VPN:</td><td><em>Perfil sem senha de chave.</em></td></tr>
+      {% endif %}
+      {% endif %}
+    </table>
+  </div>
+  <div class="warn">
+    Guarde suas credenciais em local seguro e nunca compartilhe seu arquivo <code>.ovpn</code> com terceiros.
+  </div>
+
+  {% if has_vpn %}
+  <h2>2. Como Configurar a VPN (OpenVPN)</h2>
+  <p>Para acessar os servidores do laboratório fora da rede interna do LPS, conecte-se primeiro à VPN utilizando o arquivo <code>{{ ovpn_filename }}</code> anexado a este e-mail.</p>
+
+  <h3>macOS (Recomendado: Tunnelblick)</h3>
+  <ol>
+    <li>Baixe e instale o <a href="https://tunnelblick.net/downloads.html">Tunnelblick</a> (gratuito e open-source). Alternativa oficial: <a href="https://openvpn.net/client/">OpenVPN Connect</a>.</li>
+    <li>Salve o anexo <code>{{ ovpn_filename }}</code> no seu Mac.</li>
+    <li>Dê um clique duplo em <code>{{ ovpn_filename }}</code> (ou arraste para o ícone do Tunnelblick na barra superior) e clique em <strong>Instalar</strong> (<em>Somente para mim</em>).</li>
+    <li>Clique no ícone do Tunnelblick na barra de menus &rarr; <strong>Conectar {{ username }}</strong>.</li>
+    <li>Informe a <strong>Senha da Chave VPN</strong> quando solicitada (você pode salvar nas Chaves do macOS / Keychain).</li>
+  </ol>
+
+  <h3>Windows (OpenVPN GUI ou OpenVPN Connect)</h3>
+  <p><strong>Opção A — OpenVPN GUI (Community):</strong></p>
+  <ol>
+    <li>Baixe e instale o <a href="https://openvpn.net/community-downloads/">OpenVPN Community Client</a>.</li>
+    <li>Abra o OpenVPN GUI (ícone na bandeja do sistema, perto do relógio).</li>
+    <li>Botão direito no ícone &rarr; <strong>Importar</strong> &rarr; <strong>Importar arquivo...</strong> e selecione <code>{{ ovpn_filename }}</code>.</li>
+    <li>Botão direito novamente &rarr; <strong>Conectar</strong> e digite a <strong>Senha da Chave VPN</strong>.</li>
+  </ol>
+  <p><strong>Opção B — OpenVPN Connect:</strong> baixe em <a href="https://openvpn.net/client/">openvpn.net/client</a>, clique em <em>Upload File &rarr; Browse</em>, selecione <code>{{ ovpn_filename }}</code> e clique em <em>Connect</em>.</p>
+
+  <h3>Linux (Ubuntu / Debian / Fedora)</h3>
+  <p><strong>Opção A — Interface Gráfica (GNOME / NetworkManager):</strong></p>
+  <pre>sudo apt update &amp;&amp; sudo apt install -y openvpn network-manager-openvpn-gnome</pre>
+  <p>Abra <em>Configurações &rarr; Rede &rarr; VPN (+) &rarr; Importar de arquivo...</em>, selecione <code>{{ ovpn_filename }}</code>, informe a <strong>Senha da Chave VPN</strong> e ative a conexão.</p>
+
+  <p><strong>Opção B — Terminal (CLI):</strong></p>
+  <pre># Debian/Ubuntu:
+sudo apt update &amp;&amp; sudo apt install -y openvpn
+# Fedora/RHEL:
+sudo dnf install -y openvpn
+
+# Conectar:
+sudo openvpn --config {{ ovpn_filename }}</pre>
+  {% endif %}
+
+  <h2>3. Primeiro Acesso ao Cluster (SSH)</h2>
+  <p>Com a VPN conectada, abra um terminal (macOS/Linux ou PowerShell no Windows) e conecte-se:</p>
+  <pre>ssh {{ username }}@{{ login_host }}</pre>
+  <ol>
+    <li>Informe sua <strong>Senha Temporária (SSH)</strong>.</li>
+    <li>O sistema solicitará a troca imediata para uma senha pessoal (ou execute <code>kpasswd</code> após logar).</li>
+    <li>Se o 2FA estiver ativo no servidor de login, siga as instruções na tela ou execute <code>set2fa</code> para vincular seu app autenticador (TOTP).</li>
+  </ol>
+
+  <div class="footer">
+    <strong>Documentação &amp; Suporte:</strong><br>
+    Portal de Infraestrutura LPS: <a href="https://sites.google.com/lps.ufrj.br/infra/início">sites.google.com/lps.ufrj.br/infra</a><br>
+    Dúvidas e suporte: <a href="mailto:{{ reply_to }}">{{ reply_to }}</a><br><br>
+    Equipe de Infraestrutura — LPS / UFRJ
+  </div>
+</body>
+</html>

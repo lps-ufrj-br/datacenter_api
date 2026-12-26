@@ -1,0 +1,7 @@
+---
+- name: Ping all nodes in the target group
+  hosts: "{{ target_hosts }}"
+  gather_facts: false
+  tasks:
+    - name: Ping host via Ansible ping module
+      ansible.builtin.ping:

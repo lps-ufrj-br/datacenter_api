@@ -1,17 +1,19 @@
 __all__ = ["VM"]
 
 from time import sleep
-from typing import Union, Optional, Any, Dict
-from datacenter.ansible import Playbook, Command
-from datacenter import get_cluster_config
+from typing import Optional, Any, Dict
+from loguru import logger
+
+from datacenter.client.proxmox_client import ProxmoxClient
+from datacenter.client.ansible_client import AnsibleClient, Command
+from datacenter.parsers.vm_config import parse_vm_config, VMConfig
+from datacenter import get_cluster_config, get_worknode_base_ip, get_worknode_base_host
 
 
-class VM(Playbook):
+class VM:
     """
-    Lifecycle and hardware configuration manager for Proxmox VE Virtual Machines (VMs) via Ansible.
-    
-    Provides operations to create/restore VMs from base images, manage snapshots,
-    adjust hardware resources (CPU, RAM, PCI passthrough), and execute remote shell commands.
+    Lifecycle and hardware configuration manager for Proxmox VE Virtual Machines (VMs)
+    via native Proxmox REST API (proxmoxer) with fallback to guest automation (AnsibleClient).
     """
 
     def __init__(
@@ -19,184 +21,158 @@ class VM(Playbook):
         vm_name: str,
         dry_run: bool = False,
         verbose: bool = False,
+        base_ip: Optional[str] = None,
+        base_host: Optional[str] = None,
     ) -> None:
-        """
-        Initialize the virtual machine manager for the specified VM.
-
-        Args:
-            vm_name: VM identifier name as mapped in cluster.json (e.g., 'caloba51').
-            dry_run: If True, simulate execution without making real changes on the hypervisor.
-            verbose: If True, enable verbose Ansible output (-vv).
-        """
-        super().__init__(dry_run=dry_run, verbose=verbose)
         self.vm_name: str = vm_name
+        self.dry_run: bool = dry_run
+        self.verbose: bool = verbose
         self.cluster_config: Dict[str, Any] = get_cluster_config()
-        self.vm_init_name: str = self.cluster_config["images"]["hostname"]
+        self.vm_init_name: str = base_host or get_worknode_base_host() or self.cluster_config["images"].get("hostname", "slurm-node")
+        self.base_ip: str = base_ip or get_worknode_base_ip()
+        
+        # Parsed typed configuration
+        self.config: VMConfig = parse_vm_config(vm_name, self.cluster_config)
+        node_ip = ProxmoxClient.resolve_node_ip(self.config.host)
+        self.pve_client = ProxmoxClient.get_client(host=node_ip)
+        self.ansible = AnsibleClient(verbose=verbose)
 
-    def vm(self, key: str) -> Any:
-        """
-        Retrieve a VM configuration property from cluster.json.
+    @property
+    def api(self):
+        """Access underlying ProxmoxAPI instance."""
+        return self.pve_client.api
 
-        Args:
-            key: Property name (e.g., 'vmid', 'host', 'sockets', 'cores', 'memory_mb', 'storage').
+    @property
+    def host_node(self) -> str:
+        """Return the physical Proxmox node hosting this VM."""
+        return self.config.host
 
-        Returns:
-            Any: Configured value for this VM property.
-        """
-        return self.cluster_config["vm"][self.vm_name][key]
+    @property
+    def vmid(self) -> int:
+        """Return numeric VMID."""
+        return self.config.vmid
 
     def image(self) -> str:
-        """
-        Return the absolute file path to the base image used to restore the VM.
+        """Return the absolute file path to the base image used to restore the VM."""
+        return self.cluster_config["images"]["paths"][self.config.image]
 
-        Returns:
-            str: Path to the Proxmox backup/image file (vma/qcow2).
+    #
+    # Real-Time Live Status Query
+    #
+    def get_live_status(self) -> Dict[str, Any]:
         """
-        return self.cluster_config["images"]["paths"][self.vm("image")]
+        Query current execution metrics directly from the Proxmox hypervisor.
+        Returns dict with status (RUNNING/STOPPED), cpu usage (%), memory (MB), uptime (s).
+        """
+        try:
+            current = self.api.nodes(self.host_node).qemu(self.vmid).status.current.get()
+            return {
+                "status": current.get("status", "unknown").upper(),
+                "cpu": round(current.get("cpu", 0.0) * 100, 2),
+                "memory_used_mb": int(current.get("mem", 0) / (1024 * 1024)),
+                "memory_max_mb": int(current.get("maxmem", 0) / (1024 * 1024)),
+                "uptime": current.get("uptime", 0),
+                "pid": current.get("pid", None),
+            }
+        except Exception as e:
+            logger.warning(f"Could not retrieve live status for {self.vm_name} ({self.vmid}): {e}")
+            return {
+                "status": "UNREACHABLE",
+                "cpu": 0.0,
+                "memory_used_mb": 0,
+                "memory_max_mb": 0,
+                "uptime": 0,
+                "error": str(e),
+            }
 
+    #
+    # Connectivity & Shell Execution
+    #
     def ping(self) -> None:
-        """
-        Test Ansible ping connectivity to the VM.
-        """
-        self.ping_hosts(self.vm_name)
+        """Test ping connectivity to the VM using Ansible Runner."""
+        logger.info(f"Pinging VM {self.vm_name}...")
+        self.ansible.run_playbook("ping.yaml", self.vm_name, dry_run=self.dry_run)
 
     def run_shell_on_vm(self, command: Command) -> bool:
-        """
-        Execute a sequence of shell commands directly inside the VM guest OS.
-
-        Args:
-            command: Command object containing the shell instructions.
-
-        Returns:
-            bool: True if the command ran successfully inside the VM.
-        """
-        return self.run_shell(self.vm_name, command)
+        """Execute shell commands directly inside the VM guest OS."""
+        return self.ansible.run_shell(self.vm_name, command, dry_run=self.dry_run)
 
     def run_shell_on_host(self, command: Command) -> bool:
-        """
-        Execute a sequence of shell commands on the Proxmox host hypervisor where the VM resides.
-
-        Args:
-            command: Command object with hypervisor commands (e.g., qm, pvesm).
-
-        Returns:
-            bool: True if the command ran successfully on the hypervisor.
-        """
-        vm_host: str = self.vm("host")
-        return self.run_shell(vm_host, command)
+        """Execute shell commands on the physical Proxmox host."""
+        return self.ansible.run_shell(self.host_node, command, dry_run=self.dry_run)
 
     #
-    # VM Lifecycle Operations
+    # Lifecycle Operations via Proxmox REST API
     #
+    def start(self) -> bool:
+        """Start the virtual machine on the Proxmox host via ProxmoxAPI."""
+        if self.dry_run:
+            logger.info(f"[DRY-RUN] Would start VM {self.vm_name} ({self.vmid}) on {self.host_node}")
+            return True
 
-    def restore(self) -> bool:
-        """
-        Restore the VM from the base image defined in cluster.json via `qmrestore`.
-
-        Configures sockets, cores, RAM, CPU model, and removes residual unreferenced disks.
-
-        Returns:
-            bool: True if the restoration completed successfully.
-        """
-        image = self.image()
-        vmid = self.vm("vmid")
-        sockets = self.vm("sockets")
-        cores = self.vm("cores")
-        memory_mb = self.vm("memory_mb")
-        storage = self.vm("storage")
-        vm_name = self.vm("vm_name")
-
-        command = Command("restore vm...")
-        command += f"qmrestore {image} {vmid} --storage {storage} --unique --force"
-        command += f"qm set {vmid} --name {vm_name} --sockets {sockets} --cores {cores} --memory {memory_mb} --cpu host --balloon 0"
-        command += f"qm start {vmid}"
-        command += f"qm set {vmid} --delete unused0"
-        return self.run_shell_on_host(command)
-
-    def snapshot(self, name: str) -> bool:
-        """
-        Create a disk snapshot of the virtual machine (`qm snapshot`).
-
-        Args:
-            name: Identifier name for the snapshot to create.
-
-        Returns:
-            bool: True if the snapshot was created successfully.
-        """
-        vmid = self.vm("vmid")
-        command = Command(f"snapshot vm {self.vm_name}...")
-        command += f"qm snapshot {vmid} {name} --vmstate 0"
-        return self.run_shell_on_host(command)
-
-    def delete_snapshot(self, name: str) -> bool:
-        """
-        Delete a previously created snapshot from the virtual machine (`qm delsnapshot`).
-
-        Args:
-            name: Name of the snapshot to delete.
-
-        Returns:
-            bool: True if the snapshot was deleted successfully.
-        """
-        vmid = self.vm("vmid")
-        command = Command(f"delete snapshot vm {self.vm_name}...")
-        command += f"qm delsnapshot {vmid} {name}"
-        return self.run_shell_on_host(command)
-
-    def reboot(self) -> bool:
-        """
-        Reboot the virtual machine by stopping and starting its process on the hypervisor.
-
-        Returns:
-            bool: True if the VM was rebooted successfully.
-        """
-        vmid = self.vm("vmid")
-        command = Command(f"reboot vm {self.vm_name}...")
-        command += f"qm stop {vmid} && qm start {vmid}"
-        return self.run_shell_on_host(command)
+        logger.info(f"Starting VM {self.vm_name} ({self.vmid}) on {self.host_node}...")
+        try:
+            upid = self.api.nodes(self.host_node).qemu(self.vmid).status.start.post()
+            return self.pve_client.wait_for_task(self.host_node, upid)
+        except Exception as e:
+            logger.error(f"Failed to start VM {self.vm_name}: {e}")
+            return self.run_shell_on_host(Command(f"qm start {self.vmid}"))
 
     def stop(self) -> bool:
-        """
-        Forcefully stop the virtual machine (`qm stop`).
+        """Forcefully stop the virtual machine via ProxmoxAPI."""
+        if self.dry_run:
+            logger.info(f"[DRY-RUN] Would stop VM {self.vm_name} ({self.vmid}) on {self.host_node}")
+            return True
 
-        Returns:
-            bool: True if the VM was stopped successfully.
-        """
-        vmid = self.vm("vmid")
-        command = Command(f"stop vm {self.vm_name}...")
-        command += f"qm stop {vmid}"
-        return self.run_shell_on_host(command)
+        logger.info(f"Stopping VM {self.vm_name} ({self.vmid}) on {self.host_node}...")
+        try:
+            upid = self.api.nodes(self.host_node).qemu(self.vmid).status.stop.post()
+            return self.pve_client.wait_for_task(self.host_node, upid)
+        except Exception as e:
+            logger.error(f"Failed to stop VM {self.vm_name}: {e}")
+            return self.run_shell_on_host(Command(f"qm stop {self.vmid}"))
 
-    def start(self) -> bool:
-        """
-        Start the virtual machine on the Proxmox host (`qm start`).
+    def reboot(self) -> bool:
+        """Reboot the virtual machine via reset or stop/start."""
+        if self.dry_run:
+            logger.info(f"[DRY-RUN] Would reboot VM {self.vm_name} ({self.vmid})")
+            return True
 
-        Returns:
-            bool: True if the VM started successfully.
-        """
-        vmid = self.vm("vmid")
-        command = Command(f"start vm {self.vm_name}...")
-        command += f"qm start {vmid}"
-        return self.run_shell_on_host(command)
+        logger.info(f"Rebooting VM {self.vm_name} ({self.vmid})...")
+        try:
+            upid = self.api.nodes(self.host_node).qemu(self.vmid).status.reset.post()
+            return self.pve_client.wait_for_task(self.host_node, upid)
+        except Exception as e:
+            logger.warning(f"Reset failed, falling back to stop & start for {self.vm_name}: {e}")
+            return self.stop() and self.start()
 
-    def configure_network(self) -> bool:
-        """
-        Execute remote script on the VM to configure its static IP address and hostname.
+    def snapshot(self, name: str) -> bool:
+        """Create a disk snapshot of the virtual machine."""
+        if self.dry_run:
+            logger.info(f"[DRY-RUN] Would snapshot VM {self.vm_name} with name '{name}'")
+            return True
 
-        Returns:
-            bool: True if the network configuration playbook completed successfully.
-        """
-        ip_address = self.vm("ip_address")
-        script_http = "https://raw.githubusercontent.com/lps-ufrj-br/datacenter/refs/heads/main/data/scripts/configure_network.sh"
-        script_name = script_http.split("/")[-1]
-        command = Command(f"configure network on vm {self.vm_name}...")
-        command += f"wget {script_http} && bash {script_name} {self.vm_name} {ip_address}"
-        params = {
-            "command": f"'{command()}'",
-            "ip_address": f"'{ip_address}'",
-            "vm_name": self.vm_name,
-        }
-        return self.run("configure_network.yaml", self.vm_init_name, params)
+        logger.info(f"Creating snapshot '{name}' for VM {self.vm_name} ({self.vmid})...")
+        try:
+            upid = self.api.nodes(self.host_node).qemu(self.vmid).snapshot.post(snapname=name, vmstate=0)
+            return self.pve_client.wait_for_task(self.host_node, upid)
+        except Exception as e:
+            logger.error(f"Failed to create snapshot '{name}' on {self.vm_name}: {e}")
+            return self.run_shell_on_host(Command(f"qm snapshot {self.vmid} {name} --vmstate 0"))
+
+    def delete_snapshot(self, name: str) -> bool:
+        """Delete a snapshot from the virtual machine."""
+        if self.dry_run:
+            logger.info(f"[DRY-RUN] Would delete snapshot '{name}' from VM {self.vm_name}")
+            return True
+
+        logger.info(f"Deleting snapshot '{name}' from VM {self.vm_name} ({self.vmid})...")
+        try:
+            upid = self.api.nodes(self.host_node).qemu(self.vmid).snapshot(name).delete()
+            return self.pve_client.wait_for_task(self.host_node, upid)
+        except Exception as e:
+            logger.error(f"Failed to delete snapshot '{name}' on {self.vm_name}: {e}")
+            return self.run_shell_on_host(Command(f"qm delsnapshot {self.vmid} {name}"))
 
     def set_options(
         self,
@@ -209,88 +185,108 @@ class VM(Playbook):
         set_device_from_config: bool = False,
         remove_unused_disks: bool = False,
     ) -> bool:
-        """
-        Update hardware and runtime options for the VM (`qm set`).
-
-        Args:
-            on_boot: If True, set the VM to start automatically on host boot.
-            sockets: Number of virtual CPU sockets.
-            cores: Number of cores per virtual socket.
-            memory_mb: RAM memory allocated to the VM in Megabytes (MB).
-            cpu: CPU emulation model (e.g., 'host', 'kvm64').
-            balloon: Minimum memory in MB for dynamic memory ballooning (0 to disable).
-            set_device_from_config: If True, apply PCI/GPU passthrough configuration.
-            remove_unused_disks: If True, delete unreferenced disk allocations (unused0).
-
-        Returns:
-            bool: True if options were applied successfully on the hypervisor.
-        """
-        vmid = self.vm("vmid")
-        command = Command("set VM options...")
-
+        """Update hardware and runtime options for the VM atomically via Proxmox REST API."""
+        payload: Dict[str, Any] = {}
         if on_boot is not None:
-            onboot = 1 if on_boot else 0
-            command += f"qm set {vmid} --onboot {onboot}"
-
+            payload["onboot"] = 1 if on_boot else 0
         if sockets is not None:
-            command += f"qm set {vmid} --sockets {sockets}"
-
+            payload["sockets"] = sockets
         if cores is not None:
-            command += f"qm set {vmid} --cores {cores}"
-
+            payload["cores"] = cores
         if memory_mb is not None:
-            command += f"qm set {vmid} --memory {memory_mb}"
-
+            payload["memory"] = memory_mb
         if cpu is not None:
-            command += f"qm set {vmid} --cpu {cpu}"
-
+            payload["cpu"] = cpu
         if balloon is not None:
-            command += f"qm set {vmid} --balloon {balloon}"
+            payload["balloon"] = balloon
 
         if set_device_from_config:
-            device = self.vm("pci")
-            if device != "":
-                command += f"qm set {vmid} -hostpci0 '{device},pcie=1,rombar=1,x-vga=0'"
+            device = self.config.pci
+            if device:
+                payload["hostpci0"] = f"{device},pcie=1,rombar=1,x-vga=0"
 
         if remove_unused_disks:
-            command += f"qm set {vmid} --delete unused0"
+            payload["delete"] = "unused0"
 
-        return self.run_shell_on_host(command)
+        if not payload:
+            logger.debug(f"No options to set for VM {self.vm_name}")
+            return True
+
+        if self.dry_run:
+            logger.info(f"[DRY-RUN] Would update options for {self.vm_name}: {payload}")
+            return True
+
+        logger.info(f"Updating hardware options for VM {self.vm_name} ({self.vmid}): {payload}...")
+        try:
+            self.api.nodes(self.host_node).qemu(self.vmid).config.post(**payload)
+            return True
+        except Exception as e:
+            logger.error(f"Failed to update options for {self.vm_name}: {e}")
+            cmd = Command("qm set options")
+            for k, v in payload.items():
+                if k == "delete":
+                    cmd += f"qm set {self.vmid} --delete {v}"
+                else:
+                    cmd += f"qm set {self.vmid} --{k} {v}"
+            return self.run_shell_on_host(cmd)
 
     def destroy(self) -> bool:
-        """
-        Stop and permanently destroy the VM and all its associated disk images.
+        """Stop and permanently destroy the VM."""
+        if self.dry_run:
+            logger.info(f"[DRY-RUN] Would destroy VM {self.vm_name} ({self.vmid})")
+            return True
 
-        Returns:
-            bool: True if destruction completed successfully.
-        """
-        vmid = self.vm("vmid")
-        command = Command(f"destroy vm {self.vm_name}...")
-        command += f"qm stop {vmid} && qm destroy {vmid} --destroy-unreferenced-disks"
+        logger.info(f"Destroying VM {self.vm_name} ({self.vmid})...")
+        try:
+            self.stop()
+            upid = self.api.nodes(self.host_node).qemu(self.vmid).delete(
+                **{"purge": 1, "destroy-unreferenced-disks": 1}
+            )
+            return self.pve_client.wait_for_task(self.host_node, upid)
+        except Exception as e:
+            logger.error(f"Failed to destroy VM {self.vm_name} via API: {e}")
+            return self.run_shell_on_host(Command(f"qm stop {self.vmid} && qm destroy {self.vmid} --destroy-unreferenced-disks"))
+
+    def restore(self) -> bool:
+        """Restore the VM from the base image via qmrestore on the host."""
+        image = self.image()
+        vmid = self.vmid
+        sockets = self.config.sockets
+        cores = self.config.cores
+        memory_mb = self.config.memory_mb
+        storage = self.config.storage
+        vm_name = self.config.name
+
+        command = Command("restore vm...")
+        command += f"qmrestore {image} {vmid} --storage {storage} --unique --force"
+        command += f"qm set {vmid} --name {vm_name} --sockets {sockets} --cores {cores} --memory {memory_mb} --cpu host --balloon 0"
+        command += f"qm start {vmid}"
+        command += f"qm set {vmid} --delete unused0 2>/dev/null || true"
         return self.run_shell_on_host(command)
 
+    def configure_network(self) -> bool:
+        """Configure static IP and hostname on the VM via restricted setnode utility."""
+        ip_address = self.config.ip_address
+        command = Command(f"configure network on vm {self.vm_name} via setnode...")
+        command += f"if command -v /usr/local/sbin/setnode >/dev/null 2>&1; then /usr/local/sbin/setnode {self.vm_name} {ip_address}; elif command -v setnode >/dev/null 2>&1; then setnode {self.vm_name} {ip_address}; else hostnamectl set-hostname {self.vm_name} && echo '{ip_address} {self.vm_name}.lps.ufrj.br {self.vm_name}' >> /etc/hosts; fi"
+        params = {
+            "command": command(),
+            "ip_address": ip_address,
+            "vm_name": self.vm_name,
+            "ansible_host": self.base_ip,
+        }
+        return self.ansible.run_playbook("configure_network.yaml", self.vm_init_name, params, dry_run=self.dry_run)
+
     def create(self, snapname: str = "base") -> bool:
-        """
-        Orchestrate the complete creation of a virtual machine:
-        1. Restore base image onto the Proxmox host
-        2. Wait for system initialization
-        3. Configure static network via Ansible playbook
-        4. Reboot the VM
-
-        Args:
-            snapname: Optional name of the baseline snapshot (default: "base").
-
-        Returns:
-            bool: True if all steps completed successfully.
-        """
-        print("restore image into the host...")
+        """Orchestrate the complete creation of a virtual machine."""
+        logger.info(f"Restoring base image into host {self.host_node} for {self.vm_name}...")
         ok = self.restore()
         sleep(40)
         if not ok:
             return False
-        print(f"configure network into {self.vm_name}")
+        logger.info(f"Configuring network into {self.vm_name}...")
         ok = self.configure_network()
         if not ok:
             return False
         self.reboot()
-        return True 
+        return True

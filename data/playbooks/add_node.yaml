@@ -1,6 +1,6 @@
 ---
 - name: create node.
-  hosts: "{{hosts}}"
+  hosts: "{{ target_hosts }}"
   serial: 1
   remote_user: root
   become: yes

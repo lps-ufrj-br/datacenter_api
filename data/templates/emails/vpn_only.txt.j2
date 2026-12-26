@@ -1,0 +1,22 @@
+Olá, {{ full_name }}!
+
+Seu novo arquivo de configuração OpenVPN (`{{ ovpn_filename }}`) para acesso à
+rede do LPS / UFRJ segue em anexo.
+
+  * Usuário            : {{ username }}
+  * Arquivo VPN (anexo): {{ ovpn_filename }}
+{% if split_email %}  * Senha da Chave VPN : (enviada em um segundo e-mail separado)
+{% elif vpn_password %}  * Senha da Chave VPN : {{ vpn_password }}
+{% else %}  * Senha da Chave VPN : (sem senha)
+{% endif %}
+
+Como conectar:
+  - macOS   : instale o Tunnelblick (https://tunnelblick.net/downloads.html) e
+              dê duplo clique em `{{ ovpn_filename }}`.
+  - Windows : instale o OpenVPN GUI (https://openvpn.net/community-downloads/)
+              ou OpenVPN Connect (https://openvpn.net/client/) e importe o arquivo.
+  - Linux   : `sudo openvpn --config {{ ovpn_filename }}` ou importe via
+              NetworkManager (`network-manager-openvpn-gnome`).
+
+Dúvidas: {{ reply_to }}
+Equipe de Infraestrutura — LPS / UFRJ

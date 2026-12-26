@@ -1,0 +1,71 @@
+# ==============================================================================
+# LPS / UFRJ - Remote Tools Repositories Catalog
+# Used by `play tools list | status | sync` to update repos and run setup-tools
+# ==============================================================================
+
+components:
+  authenticator:
+    hosts: auth
+    repo_url: https://github.com/lps-ufrj-br/authenticator.git
+    branch: main
+    search_paths:
+      - /cluster/authenticator
+      - /home/cluster/authenticator
+      - /root/authenticator
+    default_path: /root/authenticator
+    make_target: setup-tools
+
+  openvpn:
+    hosts: vpn
+    repo_url: https://github.com/lps-ufrj-br/openvpn.git
+    branch: main
+    search_paths:
+      - /cluster/openvpn
+      - /home/cluster/openvpn
+      - /root/openvpn
+    default_path: /root/openvpn
+    make_target: setup-tools
+
+  slurmcontrol:
+    hosts: slurmctld
+    repo_url: https://github.com/lps-ufrj-br/slurmcontrol.git
+    branch: main
+    search_paths:
+      - /cluster/slurmcontrol
+      - /home/cluster/slurmcontrol
+      - /root/slurmcontrol
+    default_path: /root/slurmcontrol
+    make_target: setup-tools
+
+  bastion:
+    hosts: login
+    repo_url: https://github.com/lps-ufrj-br/bastion.git
+    branch: main
+    search_paths:
+      - /cluster/bastion
+      - /home/cluster/bastion
+      - /root/bastion
+    default_path: /root/bastion
+    make_target: setup-tools
+
+  domain:
+    hosts: dns
+    repo_url: https://github.com/lps-ufrj-br/domain.git
+    branch: main
+    search_paths:
+      - /cluster/domain
+      - /home/cluster/domain
+      - /root/domain
+    default_path: /root/domain
+    make_target: setup-tools
+
+  worknode:
+    hosts: vm
+    repo_url: https://github.com/lps-ufrj-br/worknode.git
+    branch: main
+    search_paths:
+      - /root/worknode
+      - /home/cluster/worknode
+      - /cluster/worknode
+    default_path: /root/worknode
+    make_target: setup-tools

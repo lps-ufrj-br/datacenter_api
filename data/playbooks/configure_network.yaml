@@ -1,25 +1,26 @@
 ---
-- name: execute a script.
-  hosts: "{{hosts}}"
-  remote_user: root
+- name: Configure network and hostname on base worknode
+  hosts: "{{ target_hosts }}"
   become: yes
-  tasks:   
-     - name: Async restart of networking.service 
-       shell: "{{command}}"
-       args:
+  tasks:
+    - name: Async execute network reconfiguration
+      ansible.builtin.shell: "{{command}}"
+      args:
         executable: /bin/bash
-       async: 10
-       poll: 0
-    
-     - name: set_fact for the nodes new IP
-       set_fact:
+      async: 10
+      poll: 0
+
+    - name: Update inventory host address to new IP
+      ansible.builtin.set_fact:
         ansible_host: "{{ip_address}}"
-   
-     - name: wait_for ssh port access
-       local_action:
-         module: wait_for
-         host: "{{vm_name}}"
-         port: 22
-         delay: 60
-         state: started
-       register: network_responding
+
+    - name: Wait for SSH access on the configured IP
+      ansible.builtin.wait_for:
+        host: "{{ip_address}}"
+        port: 22
+        delay: 15
+        timeout: 300
+        state: started
+      delegate_to: localhost
+      become: false
+      register: network_responding

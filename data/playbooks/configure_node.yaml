@@ -1,13 +1,51 @@
 ---
-- name: Reset all nodes into the cluster
-  hosts: "{{hosts}}"
+- name: Configure physical Proxmox node via hostnode
+  hosts: "{{ target_hosts }}"
   remote_user: root
   become: yes
   tasks:
+    - name: Disable Proxmox enterprise repositories (avoids 401 Unauthorized without subscription)
+      ansible.builtin.shell: |
+        # Disable pve-enterprise
+        for file in /etc/apt/sources.list.d/pve-enterprise.list /etc/apt/sources.list.d/ceph.list; do
+          if [ -f "$file" ]; then
+            sed -i 's/^deb https:\/\/enterprise.proxmox.com/#deb https:\/\/enterprise.proxmox.com/g' "$file"
+          fi
+        done
+        # Ensure pve-no-subscription repository is configured for updates
+        if ! grep -q "pve-no-subscription" /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null; then
+          echo "deb http://download.proxmox.com/debian/pve bookworm pve-no-subscription" > /etc/apt/sources.list.d/pve-no-subscription.list
+        fi
+      changed_when: false
 
-     - name: Install GPU configuration...
-       ansible.builtin.shell: |
-        wget https://raw.githubusercontent.com/jodafons/lps-cluster/refs/heads/main/playbooks/yaml/host/configure_node.py && python3 configure_node.py
-     - name: Reboot a Linux machine 
-       reboot:
+    - name: Ensure git, make, python3 and pciutils are present
+      ansible.builtin.apt:
+        name:
+          - git
+          - make
+          - python3
+          - pciutils
+        state: present
+        update_cache: yes
+
+    - name: Clone or update hostnode repository
+      ansible.builtin.git:
+        repo: "https://github.com/lps-ufrj-br/hostnode.git"
+        dest: /root/hostnode
+        version: main
+        force: yes
+        update: yes
+
+    - name: Execute make install in hostnode
+      ansible.builtin.command:
+        cmd: make install
+        chdir: /root/hostnode
+      register: hostnode_out
+
+    - name: Display hostnode output
+      ansible.builtin.debug:
+        var: hostnode_out.stdout_lines
+
+    - name: Reboot physical Proxmox node
+      ansible.builtin.reboot:
         reboot_timeout: 1800

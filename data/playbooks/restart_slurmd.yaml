@@ -1,5 +1,5 @@
 - name: Reset SLUM nodes
-  hosts: "{{hosts}}"
+  hosts: "{{ target_hosts }}"
   become: yes
   become_user: root
   tasks:

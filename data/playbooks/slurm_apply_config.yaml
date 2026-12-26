@@ -1,0 +1,265 @@
+---
+- name: Deploy slurm.conf to controller, publish to marketplace, and restart slurmctld
+  hosts: slurmctld
+  become: yes
+  vars:
+    marketplace_dir: "/mnt/market_place/slurm_build"
+    marketplace_conf: "{{ marketplace_dir }}/slurm.conf"
+    target_conf: "/etc/slurm/slurm.conf"
+    backup_conf: "/etc/slurm/slurm.conf.bak"
+
+  tasks:
+    - name: Ensure /etc/slurm directory exists
+      ansible.builtin.file:
+        path: /etc/slurm
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Check if existing /etc/slurm/slurm.conf is present
+      ansible.builtin.stat:
+        path: "{{ target_conf }}"
+      register: existing_conf
+
+    - name: Backup current /etc/slurm/slurm.conf before applying changes
+      ansible.builtin.copy:
+        src: "{{ target_conf }}"
+        dest: "{{ backup_conf }}"
+        remote_src: yes
+        owner: root
+        group: root
+        mode: '0644'
+      when: existing_conf.stat.exists
+
+    - name: Check if shared marketplace directory is mounted on slurm-server
+      ansible.builtin.stat:
+        path: "{{ marketplace_dir }}"
+      register: marketplace_initial
+
+    - name: Attempt to mount NFS shares if marketplace is not yet mounted
+      ansible.builtin.command:
+        cmd: mount -a
+      when: not marketplace_initial.stat.exists
+      failed_when: false
+      changed_when: false
+
+    - name: Re-check shared marketplace directory after mount attempt
+      ansible.builtin.stat:
+        path: "{{ marketplace_dir }}"
+      register: marketplace_retry
+      when: not marketplace_initial.stat.exists
+
+    - name: Record shared marketplace availability
+      ansible.builtin.set_fact:
+        marketplace_available: >-
+          {{ (marketplace_initial.stat.exists and marketplace_initial.stat.isdir)
+             or ((marketplace_retry.stat.exists | default(false)) and (marketplace_retry.stat.isdir | default(false))) }}
+
+    - name: Apply new slurm.conf, publish to marketplace, and restart slurmctld
+      block:
+        - name: Write compiled slurm.conf to /etc/slurm/slurm.conf
+          ansible.builtin.copy:
+            content: "{{ slurm_conf_content }}"
+            dest: "{{ target_conf }}"
+            owner: root
+            group: root
+            mode: '0644'
+
+        - name: Publish configuration to shared marketplace
+          ansible.builtin.copy:
+            src: "{{ target_conf }}"
+            dest: "{{ marketplace_conf }}"
+            remote_src: yes
+            owner: root
+            group: root
+            mode: '0644'
+          when: marketplace_available
+
+        - name: Restart slurmctld on controller
+          ansible.builtin.systemd:
+            name: slurmctld
+            state: restarted
+            enabled: yes
+
+        - name: Verify slurmctld is responding
+          ansible.builtin.command:
+            cmd: scontrol ping
+          register: ping_out
+          changed_when: false
+
+      rescue:
+        - name: Collect slurmctld journal logs on failure
+          ansible.builtin.command:
+            cmd: journalctl -u slurmctld -n 25 --no-pager
+          register: slurmctld_logs
+          failed_when: false
+          changed_when: false
+
+        - name: Rollback /etc/slurm/slurm.conf from backup
+          ansible.builtin.copy:
+            src: "{{ backup_conf }}"
+            dest: "{{ target_conf }}"
+            remote_src: yes
+            owner: root
+            group: root
+            mode: '0644'
+          when: existing_conf.stat.exists
+
+        - name: Rollback marketplace slurm.conf from backup
+          ansible.builtin.copy:
+            src: "{{ backup_conf }}"
+            dest: "{{ marketplace_conf }}"
+            remote_src: yes
+            owner: root
+            group: root
+            mode: '0644'
+          when: existing_conf.stat.exists and marketplace_available
+
+        - name: Restart slurmctld with rolled-back configuration
+          ansible.builtin.systemd:
+            name: slurmctld
+            state: restarted
+          failed_when: false
+
+        - name: Abort deployment after rollback
+          ansible.builtin.fail:
+            msg: >-
+              Failed to restart slurmctld with the new slurm.conf (previous configuration restored).
+              Recent slurmctld logs: {{ slurmctld_logs.stdout | default('unavailable') }}
+
+
+- name: Sync slurm.conf and restart slurmd across compute workers
+  hosts: "{{ worker_hosts | default('vm') }}"
+  become: yes
+  ignore_unreachable: yes
+  vars:
+    marketplace_conf: "/mnt/market_place/slurm_build/slurm.conf"
+    target_conf: "/etc/slurm/slurm.conf"
+
+  tasks:
+    - name: Ensure /etc/slurm directory exists on worker
+      ansible.builtin.file:
+        path: /etc/slurm
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Check if marketplace slurm.conf is available on worker
+      ansible.builtin.stat:
+        path: "{{ marketplace_conf }}"
+      register: worker_mp_conf
+
+    - name: Symlink /etc/slurm/slurm.conf to shared marketplace copy
+      ansible.builtin.file:
+        src: "{{ marketplace_conf }}"
+        dest: "{{ target_conf }}"
+        state: link
+        force: yes
+      when: worker_mp_conf.stat.exists
+
+    - name: Fallback - write slurm.conf directly if marketplace is unavailable
+      ansible.builtin.copy:
+        content: "{{ slurm_conf_content }}"
+        dest: "{{ target_conf }}"
+        owner: root
+        group: root
+        mode: '0644'
+      when: not worker_mp_conf.stat.exists
+
+    - name: Restart slurmd on compute worker
+      ansible.builtin.systemd:
+        name: slurmd
+        state: restarted
+        enabled: yes
+
+
+- name: Sync slurm.conf and verify SLURM client on login-server
+  hosts: login
+  become: yes
+  ignore_unreachable: yes
+  vars:
+    marketplace_conf: "/mnt/market_place/slurm_build/slurm.conf"
+    target_conf: "/etc/slurm/slurm.conf"
+
+  tasks:
+    - name: Ensure /etc/slurm directory exists on login-server
+      ansible.builtin.file:
+        path: /etc/slurm
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Check if marketplace slurm.conf is available on login-server
+      ansible.builtin.stat:
+        path: "{{ marketplace_conf }}"
+      register: login_mp_conf
+
+    - name: Symlink /etc/slurm/slurm.conf to shared marketplace copy on login-server
+      ansible.builtin.file:
+        src: "{{ marketplace_conf }}"
+        dest: "{{ target_conf }}"
+        state: link
+        force: yes
+      when: login_mp_conf.stat.exists
+
+    - name: Fallback - write slurm.conf directly on login-server if marketplace is unavailable
+      ansible.builtin.copy:
+        content: "{{ slurm_conf_content }}"
+        dest: "{{ target_conf }}"
+        owner: root
+        group: root
+        mode: '0644'
+      when: not login_mp_conf.stat.exists
+
+    - name: Ensure munge service is running on login-server
+      ansible.builtin.systemd:
+        name: munge
+        state: started
+        enabled: yes
+
+    - name: Verify controller connectivity from login-server (scontrol ping)
+      ansible.builtin.command:
+        cmd: scontrol ping
+      register: login_ping_out
+      changed_when: false
+      failed_when: false
+
+    - name: Query SLURM partitions from login-server (sinfo)
+      ansible.builtin.command:
+        cmd: sinfo
+      register: login_sinfo_out
+      changed_when: false
+      failed_when: false
+
+    - name: Display login-server SLURM view
+      ansible.builtin.debug:
+        var: login_sinfo_out.stdout_lines
+
+
+- name: Reconfigure and verify cluster partition status on controller
+  hosts: slurmctld
+  become: yes
+  tasks:
+    - name: Wait briefly for compute nodes to register
+      ansible.builtin.pause:
+        seconds: 2
+
+    - name: Broadcast scontrol reconfigure to synchronize cluster state
+      ansible.builtin.command:
+        cmd: scontrol reconfigure
+      changed_when: false
+      failed_when: false
+
+    - name: Query cluster partition status via sinfo
+      ansible.builtin.command:
+        cmd: sinfo
+      register: sinfo_out
+      changed_when: false
+      failed_when: false
+
+    - name: Display live SLURM cluster status
+      ansible.builtin.debug:
+        var: sinfo_out.stdout_lines

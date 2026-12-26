@@ -21,24 +21,12 @@
     },
     "images": {
         "paths": {
-            "cpu": "/mnt/pve/storage01/dump/vzdump-qemu-501-2025_11_02-11_05_08.vma.zst",
-            "gpu": "/mnt/pve/storage01/dump/vzdump-qemu-501-2025_11_03-16_09_02.vma.zst"
+            "cpu": "/mnt/pve/storage01/dump/vzdump-qemu-310-2026_12_01-18_18_57.vma.zst",
+            "gpu": "/mnt/pve/storage01/dump/vzdump-qemu-310-2026_12_01-22_40_50.vma.zst"
         },
-        "hostname": "slurm-node"
+        "hostname": "caloba10"
     },
     "vm": {
-        "caloba10": {
-            "host": "caloba-v13",
-            "ip_address": "10.1.1.10",
-            "vmid": 310,
-            "sockets": 2,
-            "cores": 5,
-            "memory_mb": 28672,
-            "storage": "storage01",
-            "vm_name": "caloba10",
-            "image": "cpu",
-            "pci": ""
-        },
         "caloba11": {
             "host": "caloba-v13",
             "ip_address": "10.1.1.11",
@@ -76,7 +64,7 @@
             "pci": ""
         },
         "caloba14": {
-            "host": "caloba-v14",
+            "host": "caloba-v13",
             "ip_address": "10.1.1.14",
             "vmid": 314,
             "sockets": 2,
@@ -124,7 +112,7 @@
             "pci": ""
         },
         "caloba18": {
-            "host": "caloba-v15",
+            "host": "caloba-v14",
             "ip_address": "10.1.1.18",
             "vmid": 318,
             "sockets": 2,
@@ -171,6 +159,18 @@
             "image": "cpu",
             "pci": ""
         },
+        "caloba22": {
+            "host": "caloba-v15",
+            "ip_address": "10.1.1.22",
+            "vmid": 322,
+            "sockets": 2,
+            "cores": 5,
+            "memory_mb": 28672,
+            "storage": "storage01",
+            "vm_name": "caloba22",
+            "image": "cpu",
+            "pci": ""
+        },
         "caloba60": {
             "host": "caloba-v01",
             "ip_address": "10.1.1.60",
@@ -181,7 +181,7 @@
             "storage": "storage01",
             "vm_name": "caloba60",
             "image": "gpu",
-            "pci": "0000:02:00"
+            "pci": ""
         },
         "caloba61": {
             "host": "caloba-v01",
@@ -193,7 +193,7 @@
             "storage": "storage01",
             "vm_name": "caloba61",
             "image": "gpu",
-            "pci": "0000:03:00"
+            "pci": ""
         },
         "caloba62": {
             "host": "caloba-v02",
@@ -205,7 +205,7 @@
             "storage": "storage01",
             "vm_name": "caloba62",
             "image": "gpu",
-            "pci": "0000:02:00"
+            "pci": ""
         },
         "caloba63": {
             "host": "caloba-v02",
@@ -217,7 +217,7 @@
             "storage": "storage01",
             "vm_name": "caloba63",
             "image": "gpu",
-            "pci": "0000:81:00"
+            "pci": ""
         },
         "caloba64": {
             "host": "caloba-v03",
@@ -229,7 +229,7 @@
             "storage": "storage01",
             "vm_name": "caloba64",
             "image": "gpu",
-            "pci": "0000:02:00"
+            "pci": ""
         },
         "caloba65": {
             "host": "caloba-v03",
@@ -241,7 +241,7 @@
             "storage": "storage01",
             "vm_name": "caloba65",
             "image": "gpu",
-            "pci": "0000:81:00"
+            "pci": ""
         },
         "caloba66": {
             "host": "caloba-v04",
@@ -253,7 +253,7 @@
             "storage": "storage01",
             "vm_name": "caloba66",
             "image": "gpu",
-            "pci": "0000:02:00"
+            "pci": ""
         },
         "caloba67": {
             "host": "caloba-v04",
@@ -265,7 +265,7 @@
             "storage": "storage01",
             "vm_name": "caloba67",
             "image": "gpu",
-            "pci": "0000:81:00"
+            "pci": ""
         },
         "caloba68": {
             "host": "caloba-v05",
@@ -277,7 +277,7 @@
             "storage": "storage01",
             "vm_name": "caloba68",
             "image": "gpu",
-            "pci": "0000:01:00"
+            "pci": ""
         },
         "caloba69": {
             "host": "caloba-v05",
@@ -289,7 +289,7 @@
             "storage": "storage01",
             "vm_name": "caloba69",
             "image": "gpu",
-            "pci": "0000:05:00"
+            "pci": ""
         },
         "caloba70": {
             "host": "caloba-v06",
@@ -301,7 +301,7 @@
             "storage": "storage01",
             "vm_name": "caloba70",
             "image": "gpu",
-            "pci": "0000:01:00"
+            "pci": ""
         },
         "caloba71": {
             "host": "caloba-v06",
@@ -313,7 +313,7 @@
             "storage": "storage01",
             "vm_name": "caloba71",
             "image": "gpu",
-            "pci": "0000:05:00"
+            "pci": ""
         },
         "caloba72": {
             "host": "caloba-v07",
@@ -337,7 +337,7 @@
             "storage": "storage01",
             "vm_name": "caloba73",
             "image": "gpu",
-            "pci": "0000:05:00"
+            "pci": ""
         },
         "caloba50": {
             "host": "caloba-v16",

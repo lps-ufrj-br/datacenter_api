@@ -1,0 +1,17 @@
+---
+- name: Fetch file from remote host
+  hosts: "{{ target_hosts }}"
+  gather_facts: false
+  become: "{{ use_become | default(true) | bool }}"
+  tasks:
+    - name: Fetch remote file to local destination
+      ansible.builtin.fetch:
+        src: "{{ remote_path }}"
+        dest: "{{ local_path }}"
+        flat: true
+
+    - name: Remove temporary remote file when requested
+      ansible.builtin.file:
+        path: "{{ remote_path }}"
+        state: absent
+      when: remove_remote | default(false) | bool

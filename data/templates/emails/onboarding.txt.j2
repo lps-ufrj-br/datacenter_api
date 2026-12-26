@@ -1,0 +1,104 @@
+Olá, {{ full_name }}!
+
+Seja bem-vindo(a) à infraestrutura computacional do Laboratório de Processamento
+de Sinais (LPS / UFRJ). Sua conta no cluster Caloba{% if has_vpn %} e seu perfil de acesso remoto
+via OpenVPN foram criados{% else %} foi criada{% endif %} com sucesso.
+
+================================================================================
+1. SUAS CREDENCIAIS DE ACESSO
+================================================================================
+
+  * Usuário (Cluster / SSH) : {{ username }}
+  * Servidor de Acesso      : {{ login_host }}
+{% if split_email %}  * Senha Temporária (SSH)  : (enviada em um segundo e-mail separado por segurança)
+{% elif krb_temp_password %}  * Senha Temporária (SSH)  : {{ krb_temp_password }}
+    (Troca obrigatória no primeiro acesso via comando `kpasswd`)
+{% endif %}{% if has_vpn %}
+  * Arquivo VPN (em anexo)  : {{ ovpn_filename }}
+{% if split_email %}  * Senha da Chave VPN      : (enviada em um segundo e-mail separado por segurança)
+{% elif vpn_password %}  * Senha da Chave VPN      : {{ vpn_password }}
+{% else %}  * Senha da Chave VPN      : (perfil sem senha de chave)
+{% endif %}{% endif %}
+
+Guarde suas credenciais em local seguro e não compartilhe seu arquivo `.ovpn`
+com terceiros.
+{% if has_vpn %}
+
+================================================================================
+2. COMO CONFIGURAR A VPN (OpenVPN)
+================================================================================
+
+Para acessar os servidores do laboratório fora da rede interna do LPS, conecte-se
+primeiro à VPN utilizando o arquivo `{{ ovpn_filename }}` anexado a este e-mail.
+
+--- macOS (Recomendado: Tunnelblick) ---
+  1. Baixe e instale o Tunnelblick (gratuito e open-source):
+     https://tunnelblick.net/downloads.html
+     (Alternativa oficial: OpenVPN Connect — https://openvpn.net/client/)
+  2. Salve o anexo `{{ ovpn_filename }}` no seu Mac.
+  3. Dê um clique duplo no arquivo `{{ ovpn_filename }}` (ou arraste-o para o
+     ícone do Tunnelblick na barra superior do macOS) e clique em "Instalar"
+     ("Somente para mim").
+  4. Clique no ícone do Tunnelblick na barra de menus -> "Conectar {{ username }}".
+  5. Quando solicitado, informe a Senha da Chave VPN (você pode marcar para
+     salvar nas Chaves do macOS / Keychain).
+
+--- Windows (Recomendado: OpenVPN GUI ou OpenVPN Connect) ---
+  Opção A — OpenVPN GUI (Community):
+  1. Baixe e instale o OpenVPN Community Client:
+     https://openvpn.net/community-downloads/
+  2. Abra o OpenVPN GUI (ícone na bandeja do sistema, perto do relógio).
+  3. Clique com o botão direito no ícone -> "Importar" -> "Importar arquivo..."
+     e selecione `{{ ovpn_filename }}`.
+  4. Clique novamente com o botão direito -> "Conectar".
+  5. Digite a Senha da Chave VPN quando solicitada.
+
+  Opção B — OpenVPN Connect:
+  1. Baixe em: https://openvpn.net/client/
+  2. Vá em "Upload File" -> "Browse", selecione `{{ ovpn_filename }}` e clique
+     em "Connect", informando a Senha da Chave VPN.
+
+--- Linux (Ubuntu / Debian / Fedora) ---
+  Opção A — Interface Gráfica (GNOME / NetworkManager):
+  1. Instale o plugin OpenVPN do NetworkManager (Ubuntu/Debian):
+     sudo apt update && sudo apt install -y openvpn network-manager-openvpn-gnome
+  2. Abra Configurações -> Rede -> VPN (+) -> "Importar de arquivo...".
+  3. Selecione `{{ ovpn_filename }}`, informe a Senha da Chave VPN no campo de
+     senha da chave privada e salve.
+  4. Ative a conexão VPN pelo menu de rede.
+
+  Opção B — Terminal (CLI):
+  1. Instale o cliente OpenVPN:
+     - Debian/Ubuntu : sudo apt update && sudo apt install -y openvpn
+     - Fedora/RHEL   : sudo dnf install -y openvpn
+  2. Conecte-se apontando para o arquivo baixado:
+     sudo openvpn --config {{ ovpn_filename }}
+  3. Informe a Senha da Chave VPN quando solicitado no terminal e mantenha a aba
+     aberta enquanto estiver usando a VPN.
+{% endif %}
+
+================================================================================
+3. PRIMEIRO ACESSO AO CLUSTER (SSH)
+================================================================================
+
+Com a VPN conectada, abra um terminal (macOS/Linux ou PowerShell no Windows) e
+conecte-se ao servidor de login:
+
+  ssh {{ username }}@{{ login_host }}
+
+No primeiro login:
+  1. Informe sua Senha Temporária (SSH).
+  2. O sistema solicitará imediatamente a criação da sua nova senha pessoal
+     (ou execute `kpasswd` após logar).
+  3. (Se o 2FA estiver ativo no servidor de login) Siga as instruções na tela ou
+     execute `set2fa` para vincular o Google Authenticator / app TOTP.
+
+================================================================================
+4. DOCUMENTAÇÃO E SUPORTE
+================================================================================
+
+  * Portal de Infraestrutura LPS : https://sites.google.com/lps.ufrj.br/infra/início
+  * Suporte / Dúvidas            : {{ reply_to }}
+
+Bom trabalho no cluster!
+Equipe de Infraestrutura — LPS / UFRJ
