@@ -76,6 +76,7 @@ def _build_sync_script(
     reset: bool,
     only_if_changed: bool,
     dry_run: bool,
+    make_target: Optional[str] = None,
 ) -> str:
     paths = [explicit_path] if explicit_path else list(spec.search_paths)
     default_path = explicit_path or spec.default_path
@@ -85,7 +86,7 @@ def _build_sync_script(
     q_default = shlex.quote(default_path)
     q_url = shlex.quote(spec.repo_url)
     q_branch = shlex.quote(branch)
-    q_target = shlex.quote(spec.make_target)
+    q_target = shlex.quote(make_target or spec.make_target)
 
     return f"""
 set -u
@@ -201,7 +202,7 @@ MAKE_OK=0
 MAKE_ERR=""
 if [ "{1 if only_if_changed else 0}" -eq 0 ] || [ "$CHANGED" -eq 1 ]; then
     RAN_MAKE=1
-    if MAKE_OUT=$(make {q_target} 2>&1); then
+    if MAKE_OUT=$(SKIP_GIT_PULL=1 make {q_target} 2>&1); then
         MAKE_OK=1
     else
         MAKE_OK=0
@@ -276,6 +277,26 @@ class ToolsSyncManager:
             raise ValueError(f"Unknown component '{component}'. Available: {valid}")
         return [component]
 
+    def _resolve_update_components(self, component: Optional[str], update_all: bool) -> List[str]:
+        updatable = [name for name, spec in self.catalog.components.items() if spec.update_target]
+        if update_all or component == "all":
+            if not updatable:
+                raise ValueError("No components define an update_target in data/tools_repos.yaml.")
+            return updatable
+        if not component:
+            valid = ", ".join(updatable)
+            raise ValueError(f"Specify a component name ({valid}) or pass --all.")
+        if component not in self.catalog.components:
+            valid = ", ".join(updatable)
+            raise ValueError(f"Unknown component '{component}'. Updatable components: {valid}")
+        if not self.catalog.components[component].update_target:
+            valid = ", ".join(updatable)
+            raise ValueError(
+                f"Component '{component}' is not enabled for `play tools update`. "
+                f"Supported components: {valid} (use `play tools sync {component}` for setup-tools)."
+            )
+        return [component]
+
     def check_status(
         self,
         component: Optional[str] = None,
@@ -329,10 +350,11 @@ class ToolsSyncManager:
 
         return all_statuses
 
-    def sync(
+    def _run_target_across_components(
         self,
-        component: Optional[str] = None,
-        sync_all: bool = False,
+        names: List[str],
+        *,
+        use_update_target: bool = False,
         hosts_override: Optional[str] = None,
         path_override: Optional[str] = None,
         branch_override: Optional[str] = None,
@@ -341,13 +363,13 @@ class ToolsSyncManager:
         only_if_changed: bool = False,
         dry_run: bool = False,
     ) -> List[HostToolSyncResult]:
-        names = self._resolve_components(component, sync_all=sync_all)
         all_results: List[HostToolSyncResult] = []
 
         for name in names:
             spec = self.catalog.components[name]
             target_hosts = hosts_override or spec.hosts
             branch = branch_override or spec.branch
+            make_target = spec.update_target if use_update_target else spec.make_target
             cmd = _build_sync_script(
                 spec=spec,
                 explicit_path=path_override,
@@ -356,6 +378,7 @@ class ToolsSyncManager:
                 reset=reset,
                 only_if_changed=only_if_changed,
                 dry_run=dry_run,
+                make_target=make_target,
             )
             res_map = self.ansible.run_remote_command(hosts=target_hosts, command=cmd, become=True, quiet=True)
             if not res_map:
@@ -394,3 +417,54 @@ class ToolsSyncManager:
                     )
 
         return all_results
+
+    def sync(
+        self,
+        component: Optional[str] = None,
+        sync_all: bool = False,
+        hosts_override: Optional[str] = None,
+        path_override: Optional[str] = None,
+        branch_override: Optional[str] = None,
+        clone_if_missing: bool = True,
+        reset: bool = False,
+        only_if_changed: bool = False,
+        dry_run: bool = False,
+    ) -> List[HostToolSyncResult]:
+        names = self._resolve_components(component, sync_all=sync_all)
+        return self._run_target_across_components(
+            names,
+            use_update_target=False,
+            hosts_override=hosts_override,
+            path_override=path_override,
+            branch_override=branch_override,
+            clone_if_missing=clone_if_missing,
+            reset=reset,
+            only_if_changed=only_if_changed,
+            dry_run=dry_run,
+        )
+
+    def update(
+        self,
+        component: Optional[str] = None,
+        update_all: bool = False,
+        hosts_override: Optional[str] = None,
+        path_override: Optional[str] = None,
+        branch_override: Optional[str] = None,
+        clone_if_missing: bool = True,
+        reset: bool = False,
+        only_if_changed: bool = False,
+        dry_run: bool = False,
+    ) -> List[HostToolSyncResult]:
+        """Git pull and run `make update` on supported compute/infra components (slurmcontrol, worknode, hostnode)."""
+        names = self._resolve_update_components(component, update_all=update_all)
+        return self._run_target_across_components(
+            names,
+            use_update_target=True,
+            hosts_override=hosts_override,
+            path_override=path_override,
+            branch_override=branch_override,
+            clone_if_missing=clone_if_missing,
+            reset=reset,
+            only_if_changed=only_if_changed,
+            dry_run=dry_run,
+        )

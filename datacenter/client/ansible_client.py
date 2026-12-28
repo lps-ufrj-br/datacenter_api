@@ -66,18 +66,38 @@ class AnsibleClient:
         self.console = Console()
 
     def _event_handler(self, event_data: Dict[str, Any]) -> bool:
-        """Callback to format Ansible Runner events into loguru/rich output."""
+        """Callback to format Ansible Runner events into real-time loguru output."""
         event = event_data.get("event")
-        if event == "runner_on_failed":
-            res = event_data.get("event_data", {}).get("res", {})
-            host = event_data.get("event_data", {}).get("host")
-            msg = res.get("msg") or res.get("stderr") or res.get("stdout")
-            logger.error(f"[Ansible Runner] Task failed on {host}: {msg}")
-        elif event == "runner_on_ok" and self.verbose:
-            host = event_data.get("event_data", {}).get("host")
-            task = event_data.get("event_data", {}).get("task")
-            logger.debug(f"[Ansible Runner] OK on {host}: {task}")
+        ed = event_data.get("event_data", {}) or {}
+        host = ed.get("host", "unknown")
+        task = ed.get("task", "")
+        res = ed.get("res", {}) or {}
+
+        if event == "runner_on_unreachable":
+            msg = str(res.get("msg") or "Host unreachable").strip().splitlines()[0]
+            logger.warning(f"[Ansible] UNREACHABLE {host}: {msg}")
+        elif event == "runner_on_failed":
+            msg = res.get("stderr") or res.get("msg") or res.get("stdout") or "Task failed"
+            logger.error(f"[Ansible] FAILED {host} ({task}): {msg}")
+        elif event == "runner_on_ok":
+            if self.verbose or (task and task != "Gathering Facts"):
+                logger.success(f"[Ansible] OK {host}: {task}")
         return True
+
+    @staticmethod
+    def _build_env_vars(master_key: str) -> Dict[str, str]:
+        """Build Ansible runtime environment variables with fast parallel defaults (overridable via env)."""
+        return {
+            "ANSIBLE_HOST_KEY_CHECKING": os.environ.get("ANSIBLE_HOST_KEY_CHECKING", "False"),
+            "ANSIBLE_FORKS": os.environ.get("ANSIBLE_FORKS", "30"),
+            "ANSIBLE_SSH_RETRIES": os.environ.get("ANSIBLE_SSH_RETRIES", "1"),
+            "ANSIBLE_TIMEOUT": os.environ.get("ANSIBLE_TIMEOUT", "10"),
+            "ANSIBLE_SSH_COMMON_ARGS": os.environ.get(
+                "ANSIBLE_SSH_COMMON_ARGS",
+                "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null",
+            ),
+            "CLUSTER_MASTER_KEY": master_key,
+        }
 
     def run_playbook(
         self,
@@ -105,15 +125,10 @@ class AnsibleClient:
             "master_key": master_key,
             "ansible_password": master_key,
             "ansible_ssh_pass": master_key,
+            "ansible_become_pass": master_key,
         })
 
-        env_vars = {
-            "ANSIBLE_HOST_KEY_CHECKING": "False",
-            "ANSIBLE_SSH_RETRIES": "3",
-            "ANSIBLE_TIMEOUT": "30",
-            "ANSIBLE_SSH_COMMON_ARGS": "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null",
-            "CLUSTER_MASTER_KEY": master_key,
-        }
+        env_vars = self._build_env_vars(master_key)
 
         if dry_run:
             logger.info(f"[DRY-RUN] Would run playbook '{script}' on hosts '{hosts}' with vars: {vars_dict}")
@@ -184,14 +199,9 @@ class AnsibleClient:
             "master_key": master_key,
             "ansible_password": master_key,
             "ansible_ssh_pass": master_key,
+            "ansible_become_pass": master_key,
         }
-        env_vars = {
-            "ANSIBLE_HOST_KEY_CHECKING": "False",
-            "ANSIBLE_SSH_RETRIES": "3",
-            "ANSIBLE_TIMEOUT": "30",
-            "ANSIBLE_SSH_COMMON_ARGS": "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null",
-            "CLUSTER_MASTER_KEY": master_key,
-        }
+        env_vars = self._build_env_vars(master_key)
 
         results: Dict[str, RemoteCommandResult] = {}
 

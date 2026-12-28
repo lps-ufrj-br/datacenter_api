@@ -35,6 +35,11 @@ caloba-v15 ansible_host=10.1.1.115 ansible_user=root ansible_password=$CLUSTER_M
 [cpu-large]
 caloba-v16 ansible_host=10.1.1.116 ansible_user=root ansible_password=$CLUSTER_MASTER_KEY
 
+[hostnodes:children]
+gpu
+cpu
+cpu-large
+
 
 [vm]
 # cpu

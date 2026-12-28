@@ -66,3 +66,38 @@ def test_ansible_client_run_shell(mock_ansible_runner):
     call_kwargs = mock_ansible_runner.call_args[1]
     assert call_kwargs["playbook"].endswith("shell.yaml")
     assert call_kwargs["extravars"]["command"] == "uptime"
+    assert "ansible_become_pass" in call_kwargs["extravars"]
+    assert call_kwargs["envvars"]["ANSIBLE_FORKS"] == "30"
+    assert call_kwargs["envvars"]["ANSIBLE_TIMEOUT"] == "10"
+    assert call_kwargs["envvars"]["ANSIBLE_SSH_RETRIES"] == "1"
+
+
+def test_ansible_client_env_overrides(monkeypatch, mock_ansible_runner):
+    monkeypatch.setenv("ANSIBLE_FORKS", "12")
+    monkeypatch.setenv("ANSIBLE_TIMEOUT", "5")
+    client = AnsibleClient()
+    client.run_playbook("ping.yaml", "vm")
+    envvars = mock_ansible_runner.call_args[1]["envvars"]
+    assert envvars["ANSIBLE_FORKS"] == "12"
+    assert envvars["ANSIBLE_TIMEOUT"] == "5"
+
+
+def test_ansible_client_event_handler_logs_unreachable_and_ok():
+    client = AnsibleClient()
+    with patch("datacenter.client.ansible_client.logger") as mock_logger:
+        client._event_handler({
+            "event": "runner_on_unreachable",
+            "event_data": {"host": "caloba10", "res": {"msg": "Connection timed out\nextra"}},
+        })
+        client._event_handler({
+            "event": "runner_on_ok",
+            "event_data": {"host": "caloba11", "task": "Update munge key on nodes..."},
+        })
+        client._event_handler({
+            "event": "runner_on_ok",
+            "event_data": {"host": "caloba11", "task": "Gathering Facts"},
+        })
+        assert mock_logger.warning.called
+        assert "UNREACHABLE caloba10" in mock_logger.warning.call_args[0][0]
+        assert mock_logger.success.call_count == 1
+        assert "OK caloba11" in mock_logger.success.call_args[0][0]

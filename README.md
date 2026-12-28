@@ -143,15 +143,24 @@ play vpn sync-ldap --dry-run
 play vpn backup
 ```
 
-### 5. Remote Repo & CLI Tool Sync (`play tools`)
+### 5. Remote Repo Sync & Production Update (`play tools`)
 Configured via [`data/tools_repos.yaml`](data/tools_repos.yaml):
 ```bash
 play tools list
 play tools status
+
+# Sync CLI tools (`make setup-tools`) across any component
 play tools sync authenticator
 play tools sync openvpn
 play tools sync worknode --hosts caloba10,caloba11
 play tools sync --all
+
+# Safe production rollout (`make update`) — restricted to slurmcontrol, worknode, hostnode
+play tools update slurmcontrol
+play tools update worknode --hosts caloba10      # canary single node first
+play tools update worknode                       # all compute worknodes in parallel
+play tools update hostnode                       # all Proxmox VE physical hostnodes
+play tools update --all                          # updates slurmcontrol, worknode & hostnode
 ```
 
 ### 6. SMTP Email Notifications (`play notify`)

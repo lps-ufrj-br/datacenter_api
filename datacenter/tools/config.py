@@ -17,6 +17,7 @@ class ToolComponentSpec(BaseModel):
     search_paths: List[str] = Field(default_factory=list)
     default_path: str
     make_target: str = "setup-tools"
+    update_target: Optional[str] = None
 
 
 class ToolsCatalog(BaseModel):

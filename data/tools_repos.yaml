@@ -36,6 +36,7 @@ components:
       - /root/slurmcontrol
     default_path: /root/slurmcontrol
     make_target: setup-tools
+    update_target: update
 
   bastion:
     hosts: login
@@ -69,3 +70,16 @@ components:
       - /cluster/worknode
     default_path: /root/worknode
     make_target: setup-tools
+    update_target: update
+
+  hostnode:
+    hosts: hostnodes
+    repo_url: https://github.com/lps-ufrj-br/hostnode.git
+    branch: main
+    search_paths:
+      - /root/hostnode
+      - /home/cluster/hostnode
+      - /cluster/hostnode
+    default_path: /root/hostnode
+    make_target: setup-tools
+    update_target: update
